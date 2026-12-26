@@ -96,9 +96,9 @@ if(window.L){
   map=L.map("map").setView([35.681,139.767],14);
   L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'}).addTo(map);
   layer=L.layerGroup().addTo(map);
-  $("upd").addEventListener("click",load);load();
+  addEventListener("load",()=>run());
   setInterval(draw,60000);
 }else $("st").textContent="地図を読み込めませんでした。通信を確認して開き直してください。";
 </script>
-<style>.num{background:none;border:0;box-shadow:none;color:#fff;font-weight:700}.num:before{display:none}</style>
+<style>.num{background:none;border:0;box-shadow:none;color:#fff;font-weight:700}.num:before{display:none}</style><script src="fix.js"></script>
 </body></html>
