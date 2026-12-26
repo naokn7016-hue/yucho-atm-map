@@ -14,16 +14,16 @@ async function search(acc){
       const r=await fetch(url,{method:"POST",body:new URLSearchParams({data:q}),signal:c.signal});
       const j=await r.json();
       if(!r.ok||(j.remark&&!j.elements.length))throw 0;
-      j.elements.forEach(e=>{const t=e.tags||{};for(const k of ["operator","brand","name"])if(/^(7-?bank|seven ?bank)$/i.test(t[k]||""))t[k]="セブン銀行"});
+      j.elements=j.elements.filter(e=>{const t=e.tags||{};return t.amenity!=="post_office"||/郵便局|日本郵便|Japan Post/i.test([t.name,t.brand,t.operator].join(" "))});j.elements.forEach(e=>{const t=e.tags||{};for(const k of ["operator","brand","name"])if(/^(7-?bank|seven ?bank)$/i.test(t[k]||""))t[k]="セブン銀行"});
       found=classify(j.elements);break;
     }catch(e){if(id!==seq)return}
   }
   if(id!==seq)return;
   const near=KNOWN.filter(k=>dist(pos[0],pos[1],k.lat,k.lon)<3000);
-  spots=found&&found.length?found:near;draw();
+  spots=found&&found.length?found:near;draw();if(!found&&!near.length)$("list").innerHTML="";
   st.textContent=found&&found.length?"更新："+new Date().toLocaleTimeString("ja-JP")+(acc!=null?"（位置の誤差 約"+Math.round(acc)+"m）":"（地図で指定した場所）")
     :near.length?"検索サーバーから取得できないため、確認済みの横須賀中央周辺を表示しています。"
-    :"ATMが取得できませんでした。下のGoogleマップのボタンを使ってください。";
+    :found?"周辺にATMが見つかりませんでした。下のGoogleマップでも探せます。":"検索サーバーが混雑しています。少し待ってから地図をタップし直すか、下のGoogleマップを使ってください。";
   $("list").insertAdjacentHTML("beforeend",`<a class="go" target="_blank" rel="noopener" href="https://www.google.com/maps/search/${encodeURIComponent("ゆうちょATM")}/@${pos[0]},${pos[1]},16z">Googleマップでも探す</a>`);
 }
 function run(){
