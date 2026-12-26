@@ -1,0 +1,104 @@
+<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ゆうちょATMマップ（非公式）</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+:root{--g:#00843d;--gd:#00602c;--bg:#f2f7f3;--card:#fff;--ink:#1c2b21;--sub:#5d6e63;--line:#d5e3d9;--or:#c65300}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 system-ui,-apple-system,"Hiragino Sans",sans-serif}
+header{background:var(--g);color:#fff;padding:16px;border-bottom:5px solid var(--gd)}
+h1{margin:0;font-size:20px}header p{margin:2px 0 0;font-size:12px}
+main{max-width:560px;margin:auto;padding:12px}
+h2{font-size:15px;border-left:5px solid var(--g);padding-left:8px;margin:20px 0 8px}
+.box{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:10px}
+input{font:inherit;padding:8px;border:1px solid var(--line);border-radius:8px;width:100%;background:#fff;color:var(--ink)}
+button{font:inherit;background:none;border:1px solid var(--g);color:var(--g);border-radius:8px;padding:6px 12px;margin-top:8px}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.name{font-weight:700}.small{font-size:12px;color:var(--sub)}
+.fee{font-size:28px;font-weight:800;color:var(--g);white-space:nowrap}
+.fee.pay{color:var(--or)}.fee.off{font-size:16px;color:var(--sub)}
+a.go{display:block;text-align:center;background:var(--g);color:#fff;text-decoration:none;border-radius:999px;padding:11px;margin-top:10px;font-weight:700}
+table{width:100%;border-collapse:collapse;font-size:13px}td,th{border:1px solid var(--line);padding:6px;text-align:left}th{background:#e6f1e9}
+#map{height:55vh;border-radius:12px;border:1px solid var(--line)}button.big{width:100%;background:var(--g);color:#fff;border-radius:999px;padding:12px;font-weight:700;margin:0 0 10px}button.big:disabled{opacity:.6}</style></head><body>
+<header><h1>🏧 ゆうちょATMマップ</h1><p>非公式ツール（ゆうちょ銀行とは関係ありません）</p></header><main>
+<button class="big" id="upd" type="button">📍 現在地を更新</button>
+<div class="small" id="st" role="status"></div>
+<div id="map"></div><div id="list"></div>
+<p class="small">手数料はゆうちょ銀行のカードで入出金する場合の目安です。地図データはOpenStreetMapのため、載っていないATMや古い情報があります。営業時間は現地や公式情報で確認してください。ファミマのゆうちょATMは2027年1月から順次終了します。</p></main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+const HOL=new Set(("2026-01-01 2026-01-02 2026-01-03 2026-01-12 2026-02-11 2026-02-23 2026-03-20 2026-04-29 2026-05-03 2026-05-04 2026-05-05 2026-05-06 2026-07-20 2026-08-11 2026-09-21 2026-09-22 2026-09-23 2026-10-12 2026-11-03 2026-11-23 "+
+"2027-01-01 2027-01-02 2027-01-03 2027-01-11 2027-02-11 2027-02-23 2027-03-21 2027-03-22 2027-04-29 2027-05-03 2027-05-04 2027-05-05 2027-07-19 2027-08-11 2027-09-20 2027-09-23 2027-10-11 2027-11-03 2027-11-23").split(" "));
+const $=i=>document.getElementById(i);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";");
+let map,layer,pos,spots=[];
+const dist=(a,b,c,d)=>Math.hypot((c-a)*111000,(d-b)*111000*Math.cos(a*Math.PI/180));
+function fee(type){
+  const v=new Date(Date.now()+9*36e5).toISOString(),day=v.slice(0,10),m=+v.slice(11,13)*60+ +v.slice(14,16);
+  const dow=new Date(day+"T00:00:00Z").getUTCDay(),hol=dow===0||HOL.has(day);
+  const d=(!hol&&dow!==6&&m>=525&&m<1080)||(!hol&&dow===6&&m>=540&&m<840);
+  return type==="post"?0:type==="yucho"?(d?0:110):(d?220:330);
+}
+function classify(els){
+  const pts=els.map(e=>({t:e.tags||{},lat:e.lat??e.center?.lat,lon:e.lon??e.center?.lon})).filter(p=>p.lat);
+  const text=t=>[t.name,t["name:ja"],t.brand,t.operator,t.network].filter(Boolean).join(" ");
+  const posts=pts.filter(p=>p.t.amenity==="post_office"&&!/簡易/.test(text(p.t)));
+  const shops=pts.filter(p=>(p.t.shop||p.t.building==="retail")&&p.t.name);
+  const near=(p,arr,r)=>arr.map(q=>[dist(p.lat,p.lon,q.lat,q.lon),q]).filter(x=>x[0]<r).sort((a,b)=>a[0]-b[0])[0]?.[1];
+  const out=posts.map(p=>({...p,type:"post",name:p.t.name||"郵便局"}));
+  for(const p of pts){
+    if(!["atm","bank"].includes(p.t.amenity))continue;
+    const s=text(p.t);let type;
+    if(/ゆうちょ|JP ?BANK|Japan Post/i.test(s)){if(near(p,posts,40))continue;type=/郵便局|ゆうちょ銀行.*店$/.test(p.t.name||"")?"post":"yucho"}
+    else if(/セブン銀行|Seven Bank|ローソン銀行|Lawson Bank|イーネット|E-?net/i.test(s))type="conv";
+    else continue;
+    const shop=near(p,shops,30);
+    const base=p.t.name||p.t.brand||p.t.operator||"ATM";
+    out.push({...p,type,name:shop?shop.t.name+"（"+base+"）":base+(p.t.branch?" "+p.t.branch:"")});
+  }
+  return out;
+}
+function draw(){
+  if(!pos)return;
+  layer.clearLayers();
+  L.circleMarker(pos,{radius:8,color:"#fff",weight:3,fillColor:"#1a73e8",fillOpacity:1}).addTo(layer).bindPopup("現在地");
+  const list=spots.map(s=>({...s,d:dist(pos[0],pos[1],s.lat,s.lon),f:fee(s.type)})).sort((a,b)=>a.d-b.d).slice(0,20);
+  $("list").innerHTML=list.length?"":'<div class="box">周辺1.5km以内に見つかりませんでした。</div>';
+  list.forEach((s,i)=>{
+    const col=s.f?"#c65300":"#00843d",label=s.f?s.f+"円":"無料";
+    const mk=L.circleMarker([s.lat,s.lon],{radius:11,color:"#fff",weight:2,fillColor:col,fillOpacity:1}).addTo(layer)
+      .bindTooltip(String(i+1),{permanent:true,direction:"center",className:"num"}).bindPopup(esc(s.name)+"<br>"+label);
+    const el=document.createElement("div");el.className="box";
+    el.innerHTML=`<div class="row"><div><div class="name">${i+1}. ${esc(s.name)}</div><div class="small">約${Math.round(s.d/10)*10}m（直線）</div></div><div class="fee ${s.f?"pay":""}">${label}</div></div><a class="go" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&travelmode=walking&destination=${s.lat},${s.lon}">📍 経路を見る</a>`;
+    el.addEventListener("click",e=>{if(e.target.tagName!=="A"){map.setView([s.lat,s.lon],17);mk.openPopup();$("map").scrollIntoView({behavior:"smooth"})}});
+    $("list").append(el);
+  });
+}
+async function load(){
+  const b=$("upd"),st=$("st");
+  if(!navigator.geolocation){st.textContent="この端末では位置情報が使えません。";return}
+  b.disabled=true;st.textContent="現在地を取得中…";
+  navigator.geolocation.getCurrentPosition(async p=>{
+    pos=[p.coords.latitude,p.coords.longitude];
+    map.setView(pos,16);spots=[];draw();$("list").innerHTML="";
+    st.textContent="ATMを検索中…";
+    const a=`(around:1500,${pos[0]},${pos[1]})`;
+    const q=`[out:json][timeout:25];(nwr[amenity~"^(atm|bank|post_office)$"]${a};nwr[shop~"^(convenience|supermarket|mall|department_store)$"]${a};);out center;`;
+    try{
+      const r=await fetch("https://overpass-api.de/api/interpreter",{method:"POST",body:new URLSearchParams({data:q})});
+      if(!r.ok)throw 0;
+      spots=classify((await r.json()).elements);draw();
+      st.textContent="更新："+new Date().toLocaleTimeString("ja-JP")+"（位置の誤差 約"+Math.round(p.coords.accuracy)+"m）";
+    }catch(e){st.textContent="ATMの検索に失敗しました。少し待ってもう一度押してください。"}
+    b.disabled=false;
+  },e=>{b.disabled=false;st.textContent=e.code===1?"位置情報が許可されていません。端末とブラウザの設定で許可してください。":"現在地を取得できませんでした。もう一度押してください。"},{enableHighAccuracy:true,timeout:15000,maximumAge:0});
+}
+if(window.L){
+  map=L.map("map").setView([35.681,139.767],14);
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'}).addTo(map);
+  layer=L.layerGroup().addTo(map);
+  $("upd").addEventListener("click",load);load();
+  setInterval(draw,60000);
+}else $("st").textContent="地図を読み込めませんでした。通信を確認して開き直してください。";
+</script>
+<style>.num{background:none;border:0;box-shadow:none;color:#fff;font-weight:700}.num:before{display:none}</style>
+</body></html>
